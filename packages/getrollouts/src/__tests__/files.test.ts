@@ -8,7 +8,7 @@ vi.mock('../client', async (importOriginal) => ({
   rawRequest: vi.fn(),
 }));
 
-describe('getrollouts files through envd (mocked)', () => {
+describe('getrollouts files through the API (mocked)', () => {
   const raw: Array<{ origin: string; method: string; path: string; options: any }> = [];
   const stored = new Map<string, Buffer>();
 
@@ -39,15 +39,17 @@ describe('getrollouts files through envd (mocked)', () => {
     vi.mocked(rawRequest).mockReset();
   });
 
-  it('writes and reads a file as raw bytes on the envd port, with the access token', async () => {
+  it('writes and reads a file as raw bytes through the API origin, with the API key', async () => {
     const sandbox = await getrollouts({ apiKey: 'test' }).sandbox.create();
     const text = 'héllo\n'.repeat(1000);
     await sandbox.filesystem.writeFile('/tmp/a b.txt', text);
     expect(await sandbox.filesystem.readFile('/tmp/a b.txt')).toBe(text);
 
-    expect(raw[0].origin).toBe('https://49983-sbx1.getrollouts.dev');
-    expect(raw[0].path).toBe('/files?path=%2Ftmp%2Fa%20b.txt&username=root');
-    expect(raw[0].options.headers['x-access-token']).toBe('tok');
+    expect(raw[0].origin).toBe('https://api.getrollouts.dev');
+    expect(raw[0].path).toBe('/sandboxes/sbx1/files?path=%2Ftmp%2Fa%20b.txt&username=root');
+    expect(raw[0].options.headers['x-api-key']).toBe('test');
+    expect(raw[1].origin).toBe('https://api.getrollouts.dev');
+    expect(raw[1].options.headers['x-api-key']).toBe('test');
     expect(raw[0].options.headers['content-type']).toBe('application/octet-stream');
     expect(Buffer.isBuffer(raw[0].options.body)).toBe(true);
   });

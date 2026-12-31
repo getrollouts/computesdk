@@ -41,8 +41,13 @@ interface SessionHolder {
   active: number;
 }
 
-/** Close an idle session after this long without requests. */
-const IDLE_CLOSE_MS = 60_000;
+/**
+ * Close an idle session after this long without requests. Long enough that a caller who waits
+ * a minute or two between calls (a sandbox kept idle, a snapshot restored later) reuses the
+ * session instead of paying DNS, TCP and TLS again; the server keeps idle sessions open longer.
+ * The session is unref'd while idle, so it never keeps the process alive.
+ */
+const IDLE_CLOSE_MS = 300_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 /** HTTP/2 receive window per stream and for the whole session. */
 const STREAM_WINDOW_BYTES = 16 * 1024 * 1024;

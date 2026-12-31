@@ -212,17 +212,17 @@ async function sandboxEndAt(sandbox: GetrolloutsSandbox): Promise<Date | null> {
   return new Date(deadline);
 }
 
-/** Port of envd, the agent in every sandbox; its `/files` endpoint moves file bytes directly. */
-const ENVD_PORT = 49983;
 /** Time allowed per MiB on top of the base timeout when a file moves through envd. */
 const ENVD_MS_PER_MIB = 1_000;
 
-const envdOrigin = (sandbox: GetrolloutsSandbox) => `https://${ENVD_PORT}-${sandbox.sandboxId}.${sandbox.domain}`;
-const envdHeaders = (sandbox: GetrolloutsSandbox): Record<string, string> =>
-  sandbox.envdAccessToken ? { 'x-access-token': sandbox.envdAccessToken } : {};
 const envdTimeout = (bytes: number) => 60_000 + Math.ceil(bytes / (1 << 20)) * ENVD_MS_PER_MIB;
+/**
+ * File bytes go to envd's `/files` endpoint through the API: `/sandboxes/{id}/files` on the
+ * API origin, so file calls share the one session with every other call instead of opening a
+ * connection (DNS lookup, TCP and TLS handshake) to each sandbox's own host.
+ */
 const filesPath = (sandbox: GetrolloutsSandbox, path: string) =>
-  `/files?path=${encodeURIComponent(path)}&username=${encodeURIComponent(sandbox.user)}`;
+  `/sandboxes/${encodeURIComponent(sandbox.sandboxId)}/files?path=${encodeURIComponent(path)}&username=${encodeURIComponent(sandbox.user)}`;
 
 function envdError(op: string, path: string, status: number, body: Buffer): Error {
   let detail = body.toString('utf8').slice(0, 300);
@@ -414,11 +414,11 @@ export const getrollouts = (getrolloutsConfig: GetrolloutsConfig & ProcessRuntim
       pauseCapabilities: { memory: true },
 
       filesystem: {
-        // File bytes go straight through envd's `/files` endpoint (one request per file, raw
+        // File bytes go through envd's `/files` endpoint via the API (one request per file, raw
         // body), not through shell commands.
         readFile: async (sandbox: GetrolloutsSandbox, path: string): Promise<string> => {
-          const res = await rawRequest(envdOrigin(sandbox), 'GET', filesPath(sandbox, path), {
-            headers: { ...envdHeaders(sandbox), accept: 'application/octet-stream' },
+          const res = await rawRequest(sandbox.apiOrigin, 'GET', filesPath(sandbox, path), {
+            headers: { 'x-api-key': sandbox.apiKey, accept: 'application/octet-stream' },
             timeoutMs: 300_000,
             maxResponseBytes: sandbox.maxFileBytes,
           });
@@ -428,8 +428,8 @@ export const getrollouts = (getrolloutsConfig: GetrolloutsConfig & ProcessRuntim
 
         writeFile: async (sandbox: GetrolloutsSandbox, path: string, content: string): Promise<void> => {
           const body = Buffer.from(content, 'utf8');
-          const res = await rawRequest(envdOrigin(sandbox), 'POST', filesPath(sandbox, path), {
-            headers: { ...envdHeaders(sandbox), 'content-type': 'application/octet-stream' },
+          const res = await rawRequest(sandbox.apiOrigin, 'POST', filesPath(sandbox, path), {
+            headers: { 'x-api-key': sandbox.apiKey, 'content-type': 'application/octet-stream' },
             body,
             timeoutMs: envdTimeout(body.length),
           });
